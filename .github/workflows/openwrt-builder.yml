@@ -128,20 +128,20 @@ jobs:
     #    执行时机：feeds 更新之后、diy-part2.sh 之前
     #    进入后：cd /workdir/ponwrt && make menuconfig && cp .config .config && exit
     #    👈 修改：sudo: false + install-dependencies: false，避免 apt 锁权限被拒
-    # 👈 改为 upterm：比 tmate 更稳，直接输出 ssh 连接串
-    - name: SSH debug (upterm, generate .config via menuconfig)
+    - name: SSH debug (manual tmate)
       if: env.SSH_DEBUG_ENABLED == 'true'
-      uses: lhotari/action-upterm@v1
-      with:
-        limit-access-to-actor: true       # 仅触发者可连，用 GitHub 公钥认证
-        limit-access-to-users: doctor0451 # 额外限定用户名（可选，去掉也行）
-      env:
-        UPTERM_HINT: |
-          进入后执行:
-            cd /workdir/ponwrt
-            make menuconfig
-            cp .config /workdir/ponwrt/.config
-            exit
+      run: |
+        sudo apt-get install -y tmate
+        mkdir -p ~/.tmate.conf
+        tmate -S /tmp/tmate.sock new-session -d
+        tmate -S /tmp/tmate.sock wait tmate-ready
+        echo "=== TMATE SSH ==="
+        tmate -S /tmp/tmate.sock display -p '#{tmate_ssh}'
+        echo "=== TMATE SSH 443 ==="
+        tmate -S /tmp/tmate.sock display -p '#{tmate_ssh_ro}'
+        echo "=== TMATE WEB ==="
+        tmate -S /tmp/tmate.sock display -p '#{tmate_web}'
+        tmate -S /tmp/tmate.sock wait tmate-exited
 
     - name: Load custom configuration
       run: |
