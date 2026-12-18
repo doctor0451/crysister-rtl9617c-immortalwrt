@@ -114,13 +114,14 @@ jobs:
       with:
         limit-access-to-actor: true
         detached: false
+        sudo: false          # 👈 不走 sudo apt 安装，避免 apt 阻塞
+        install-dependencies: true
       env:
         TMATE_HINT: |
           进入后执行:
             cd /workdir/ponwrt
             make menuconfig
             cp .config /workdir/ponwrt/.config
-            # 可选持久化：cp .config /workdir/ponwrt/configs/rtl9617c.config && git add -A && git commit -m "add config" && git push
             exit
 
     - name: Load custom configuration
