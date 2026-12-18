@@ -1,18 +1,19 @@
 #!/bin/bash
-#
-# https://github.com/P3TERX/Actions-OpenWrt
 # File name: diy-part1.sh
-# Description: OpenWrt DIY script part 1 (Before Update feeds)
-#
-# Copyright (c) 2019-2024 P3TERX <https://p3terx.com>
-#
-# This is free software, licensed under the MIT License.
-# See /LICENSE for more information.
-#
+# Description: Before Update feeds
+# 工作目录：ponwrt/
 
-# Uncomment a feed source
-#sed -i 's/^#\(.*helloworld\)/\1/' feeds.conf.default
+# ============================================================
+# 1. luci-theme-carbon 克隆（受 CARBON_THEME_ENABLED 控制）
+# ============================================================
+if [ "${CARBON_THEME_ENABLED:-true}" = "true" ]; then
+    if [ ! -d "package/luci-theme-carbon" ]; then
+        git clone --depth=1 https://github.com/mrjoechen/luci-theme-carbon.git package/luci-theme-carbon
+    else
+        echo "package/luci-theme-carbon already exists, skip clone."
+    fi
+else
+    echo "CARBON_THEME_ENABLED=false，跳过 luci-theme-carbon 克隆。"
+fi
 
-# Add a feed source
-echo 'src-git helloworld https://github.com/fw876/helloworld' >>feeds.conf.default
-#echo 'src-git passwall https://github.com/xiaorouji/openwrt-passwall' >>feeds.conf.default
+echo "diy-part1.sh done."
