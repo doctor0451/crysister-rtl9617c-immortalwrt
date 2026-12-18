@@ -128,24 +128,19 @@ jobs:
     #    执行时机：feeds 更新之后、diy-part2.sh 之前
     #    进入后：cd /workdir/ponwrt && make menuconfig && cp .config .config && exit
     #    👈 修改：sudo: false + install-dependencies: false，避免 apt 锁权限被拒
-    - name: SSH debug (tmate, generate .config via menuconfig)
+    # 👈 改为 upterm：比 tmate 更稳，直接输出 ssh 连接串
+    - name: SSH debug (upterm, generate .config via menuconfig)
       if: env.SSH_DEBUG_ENABLED == 'true'
-      uses: mxschmitt/action-tmate@v3
+      uses: lhotari/action-upterm@v1
       with:
-        limit-access-to-actor: true   # 仅触发者可连
-        detached: false               # SSH 退出后 workflow 继续
-        sudo: true                    # 👈 明确用 sudo，避免 apt 权限被拒
-        install-dependencies: true    # 👈 必须装 tmate，runner 不自带
+        limit-access-to-actor: true       # 仅触发者可连，用 GitHub 公钥认证
+        limit-access-to-users: doctor0451 # 额外限定用户名（可选，去掉也行）
       env:
-        TMATE_HINT: |
+        UPTERM_HINT: |
           进入后执行:
             cd /workdir/ponwrt
             make menuconfig
             cp .config /workdir/ponwrt/.config
-            # 可选持久化：
-            # mkdir -p /workdir/ponwrt/configs
-            # cp .config /workdir/ponwrt/configs/rtl9617c.config
-            # cd /workdir/ponwrt && git add -A && git commit -m "add rtl9617c config" && git push
             exit
 
     - name: Load custom configuration
