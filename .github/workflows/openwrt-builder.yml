@@ -134,8 +134,8 @@ jobs:
       with:
         limit-access-to-actor: true   # 仅触发者可连
         detached: false               # SSH 退出后 workflow 继续
-        sudo: false                   # 👈 不走 sudo apt，避免 Permission denied
-        install-dependencies: false   # 👈 runner 已自带 openssh-client / xz-utils
+        sudo: true                    # 👈 明确用 sudo，避免 apt 权限被拒
+        install-dependencies: true    # 👈 必须装 tmate，runner 不自带
       env:
         TMATE_HINT: |
           进入后执行:
