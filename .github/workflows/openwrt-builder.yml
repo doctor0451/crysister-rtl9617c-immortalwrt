@@ -1,167 +1,253 @@
-#!/bin/bash
-# https://github.com/P3TERX/Actions-OpenWrt
-# File name: diy-part2.sh
-# Description: ImmortalWrt DIY script part 2 (After Update feeds)
-#
-# 执行时机：workflow 中 "Load custom configuration" 步骤
-# 当前工作目录：ponwrt/
+name: RTL9617C ImmortalWrt Builder
 
-# ============================================================
-# 0. .config 存在性检查 + 兜底
-#    👈 SSH 调试模式：.config 已由 menuconfig 生成，直接使用
-#    👈 非 SSH 模式：从 CONFIG_FALLBACK 拷贝
-# ============================================================
-if [ ! -f .config ]; then
-    if [ -f "$GITHUB_WORKSPACE/${CONFIG_FALLBACK:-configs/rtl9617c.config}" ]; then
-        cp "$GITHUB_WORKSPACE/${CONFIG_FALLBACK:-configs/rtl9617c.config}" .config
-        echo "从 ${CONFIG_FALLBACK:-configs/rtl9617c.config} 拷贝 .config。"
-    else
-        echo "错误：.config 不存在且无兜底 config。请启用 SSH 调试生成，或提交 configs/rtl9617c.config。"
-        exit 1
-    fi
-else
-    echo "检测到已有 .config（SSH 调试生成或仓库自带），直接使用。"
-fi
+on:
+  repository_dispatch:
+  workflow_dispatch:
+    inputs:
+      enable_ssh_debug:
+        description: '启用 SSH 调试（tmate，手动 menuconfig 生成 .config）'
+        required: false
+        default: false
+        type: boolean
+      enable_plugins:
+        description: '安装 plugin.txt 中的插件和主题'
+        required: false
+        default: true
+        type: boolean
+      enable_carbon_theme:
+        description: '编译 luci-theme-carbon 主题进固件'
+        required: false
+        default: true
+        type: boolean
+      enable_docker_kernel:
+        description: '启用 Docker 内核支持'
+        required: false
+        default: true
+        type: boolean
+      enable_docker_apps:
+        description: '启用 Docker 用户态软件'
+        required: false
+        default: false
+        type: boolean
 
-# ============================================================
-# 辅助函数 set_config
-# 兼容三种情况：已存在、已注释、不存在
-# ============================================================
-set_config() {
-    local key="$1"
-    local value="$2"
-    if grep -q "^${key}=" .config; then
-        sed -i "s|^${key}=.*|${key}=${value}|" .config
-    elif grep -q "^# ${key} is not set" .config; then
-        sed -i "s|^# ${key} is not set|${key}=${value}|" .config
-    else
-        echo "${key}=${value}" >> .config
-    fi
-}
+env:
+  REPO_URL: https://github.com/crysister/rtl9617c-immortalwrt.git
+  REPO_BRANCH: master
+  FEEDS_CONF: feeds.conf.default
+  DIY_P1_SH: diy-part1.sh
+  DIY_P2_SH: diy-part2.sh
+  CONFIG_FALLBACK: configs/rtl9617c.config
+  UPLOAD_FIRMWARE: true
+  UPLOAD_RELEASE: true
+  TZ: Asia/Shanghai
+  CARBON_THEME_ENABLED: ${{ github.event.inputs.enable_carbon_theme || 'true' }}
+  PLUGINS_ENABLED: ${{ github.event.inputs.enable_plugins || 'true' }}
+  DOCKER_KERNEL_ENABLED: ${{ github.event.inputs.enable_docker_kernel || 'true' }}
+  DOCKER_APPS_ENABLED: ${{ github.event.inputs.enable_docker_apps || 'false' }}
+  SSH_DEBUG_ENABLED: ${{ github.event.inputs.enable_ssh_debug || 'false' }}
+  KEEP_WORKFLOW_RUNS: 10
+  KEEP_RELEASES: 10
+  KEEP_DAYS: 20
+  GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
-# ============================================================
-# 1. 启用 plugin.txt 中的插件与主题（云编译时可选，默认开启）
-#    👈 规则：
-#       luci插件：段 → 加 luci-app- 前缀
-#       插件：段   → 原样
-#       主题：段   → 映射常见主题名，Carbon 交给独立开关
-#       # 开头的行 → 跳过
-# ============================================================
-if [ "${PLUGINS_ENABLED:-true}" = "true" ]; then
-    echo "插件与主题支持已启用，开始配置..."
-    if [ -f "$GITHUB_WORKSPACE/plugin.txt" ]; then
-        current_section=""
-        while IFS= read -r line || [ -n "$line" ]; do
-            line=$(echo "$line" | tr -d '\r' | sed 's/^[[:space:]]*//;s/[[:space:]]*$//')
-            [ -z "$line" ] && continue
-            if [[ "$line" == *"luci插件："* ]]; then
-                current_section="luci"
-                continue
-            elif [[ "$line" == *"插件："* ]]; then
-                current_section="pkg"
-                continue
-            elif [[ "$line" == *"主题："* ]]; then
-                current_section="theme"
-                continue
-            fi
-            # 👈 # 开头的行跳过
-            if [[ "$line" == "#"* ]]; then
-                continue
-            fi
-            pkg_name="$line"
-            if [ "$current_section" = "theme" ]; then
-                case "$pkg_name" in
-                    Argon)     pkg_name="luci-theme-argon" ;;
-                    Bootstrap) pkg_name="luci-theme-bootstrap" ;;
-                    Carbon)    echo "Carbon 由 CARBON_THEME_ENABLED 独立控制，跳过"; continue ;;
-                esac
-                echo "选中主题: $pkg_name"
-                set_config "CONFIG_PACKAGE_${pkg_name}" y
-            elif [ "$current_section" = "luci" ]; then
-                if [[ "$pkg_name" != luci-app-* ]]; then
-                    pkg_name="luci-app-${pkg_name}"
-                fi
-                echo "选中 LuCI 插件: $pkg_name"
-                set_config "CONFIG_PACKAGE_${pkg_name}" y
-            elif [ "$current_section" = "pkg" ]; then
-                echo "选中插件: $pkg_name"
-                set_config "CONFIG_PACKAGE_${pkg_name}" y
-            fi
-        done < "$GITHUB_WORKSPACE/plugin.txt"
-        echo "插件与主题配置完成。"
-    else
-        echo "未找到 plugin.txt，跳过第 1 段。"
-    fi
-else
-    echo "插件与主题支持未启用（PLUGINS_ENABLED=${PLUGINS_ENABLED:-true}），跳过第 1 段。"
-fi
+jobs:
+  build:
+    runs-on: ubuntu-22.04
+    name: RTL9617C${{ github.event.inputs.enable_carbon_theme == 'true' && '-Carbon' || '' }}${{ github.event.inputs.enable_plugins == 'true' && '-Plugins' || '' }}${{ (github.event.inputs.enable_docker_kernel == 'true' || github.event.inputs.enable_docker_apps == 'true') && '-Docker' || '' }}
+    permissions:
+      actions: write
+      contents: write
 
-# ============================================================
-# 2. 启用 Docker 内核支持（云编译时可选，默认开启）
-# ============================================================
-if [ "${DOCKER_KERNEL_ENABLED:-true}" = "true" ]; then
-    echo "Docker 内核支持已启用，开始配置..."
-    set_config CONFIG_KERNEL_CGROUPS           y
-    set_config CONFIG_KERNEL_NAMESPACES        y
-    set_config CONFIG_KERNEL_CGROUP_DEVICE     y
-    set_config CONFIG_KERNEL_MEMCG             y
-    set_config CONFIG_KERNEL_CGROUP_FREEZER    y
-    set_config CONFIG_KERNEL_CGROUP_PIDS       y
-    set_config CONFIG_KERNEL_VETH              y
-    set_config CONFIG_KERNEL_BRIDGE            y
-    set_config CONFIG_KERNEL_OVERLAY_FS        y
-    set_config CONFIG_KERNEL_IPVLAN            y
+    steps:
+    - name: Checkout
+      uses: actions/checkout@main
+      with:
+        fetch-depth: 0
 
-    for kmod in \
-        kmod-veth \
-        kmod-ipt-nat \
-        kmod-ipt-nat6 \
-        kmod-ipt-physdev \
-        kmod-ipt-extra \
-        kmod-nf-ipvs \
-        kmod-br-netfilter \
-        kmod-nft-compat \
-        kmod-dm \
-        kmod-fs-ext4 \
-        kmod-fs-btrfs \
-        kmod-ipvlan \
-    ; do
-        set_config "CONFIG_PACKAGE_${kmod}" y
-    done
-    echo "Docker 内核支持配置完成。"
-else
-    echo "Docker 内核支持未启用（DOCKER_KERNEL_ENABLED=${DOCKER_KERNEL_ENABLED:-true}），跳过第 2 段。"
-fi
+    - name: Initialization environment
+      env:
+        DEBIAN_FRONTEND: noninteractive
+      run: |
+        sudo rm -rf /etc/apt/sources.list.d/* /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL
+        sudo docker image prune --all --force
+        sudo -E apt-get -qq update
+        sudo -E apt-get -qq install ack antlr3 asciidoc autoconf automake autopoint binutils bison build-essential bzip2 ccache cmake cpio curl device-tree-compiler fastjar flex gawk gettext gcc-multilib g++-multilib git gperf haveged help2man intltool libc6-dev-i386 libelf-dev libfuse-dev libglib2.0-dev libgmp3-dev libltdl-dev libmpc-dev libmpfr-dev libncurses5-dev libncursesw5-dev libpython3-dev libreadline-dev libssl-dev libtool lrzsz mkisofs msmtp ninja-build p7zip p7zip-full patch pkgconf python2.7 python3 python3-pyelftools python3-setuptools qemu-utils rsync scons squashfs-tools subversion swig texinfo uglifyjs upx-ucl unzip vim wget xmlto xxd zlib1g-dev
+        # 环境提示所需：Rust musl target + LLVM 工具链
+        curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y --default-toolchain stable
+        source "$HOME/.cargo/env"
+        rustup target add aarch64-unknown-linux-musl
+        sudo -E apt-get -qq install clang lld llvm
+        echo "$HOME/.cargo/bin" >> $GITHUB_PATH
+        sudo -E apt-get -qq autoremove --purge
+        sudo -E apt-get -qq clean
+        sudo timedatectl set-timezone "$TZ"
+        sudo mkdir -p /workdir
+        sudo chown $USER:$GROUPS /workdir
 
-# ============================================================
-# 3. 启用 Docker 用户态软件（云编译时可选，默认关闭）
-# ============================================================
-if [ "${DOCKER_APPS_ENABLED:-false}" = "true" ]; then
-    echo "Docker 用户态软件已启用，开始配置..."
-    for pkg in \
-        docker \
-        dockerd \
-        docker-compose \
-        luci-app-dockerman \
-        luci-i18n-dockerman-zh-cn \
-    ; do
-        set_config "CONFIG_PACKAGE_${pkg}" y
-    done
-    echo "Docker 用户态软件配置完成。"
-else
-    echo "Docker 用户态软件未启用（DOCKER_APPS_ENABLED=${DOCKER_APPS_ENABLED:-false}），跳过第 3 段。"
-fi
+    - name: Clone source code
+      working-directory: /workdir
+      run: |
+        df -hT $PWD
+        git clone $REPO_URL -b $REPO_BRANCH ponwrt
+        ln -sf /workdir/ponwrt $GITHUB_WORKSPACE/ponwrt
+        cd ponwrt && git config --global --add safe.directory /workdir/ponwrt
 
-# ============================================================
-# 4. 启用 luci-theme-carbon 主题（云编译时可选，默认开启）
-#    克隆已在 diy-part1.sh 完成，这里只负责选中
-# ============================================================
-if [ "${CARBON_THEME_ENABLED:-true}" = "true" ]; then
-    echo "luci-theme-carbon 主题已启用，开始配置..."
-    set_config CONFIG_PACKAGE_luci-theme-carbon y
-    echo "luci-theme-carbon 配置完成。"
-else
-    echo "luci-theme-carbon 未启用（CARBON_THEME_ENABLED=${CARBON_THEME_ENABLED:-true}），跳过第 4 段。"
-fi
+    - name: Load custom feeds
+      run: |
+        [ -e $FEEDS_CONF ] && mv $FEEDS_CONF ponwrt/feeds.conf.default
+        chmod +x $DIY_P1_SH
+        cd ponwrt
+        $GITHUB_WORKSPACE/$DIY_P1_SH
 
-echo "diy-part2.sh done: 解析 plugin.txt、Docker 内核/用户态、Carbon 主题均已按开关处理。"
+    - name: Update feeds
+      run: |
+        cd ponwrt
+        ./scripts/feeds clean
+        ./scripts/feeds update -a
+        ./scripts/feeds install -a
+        # 应用 LuCI 补丁（始终执行）
+        [ -x ./feeds/rtl9617c/apply-luci-patches.sh ] && ./feeds/rtl9617c/apply-luci-patches.sh
+
+    - name: SSH debug (tmate, generate .config via menuconfig)
+      if: env.SSH_DEBUG_ENABLED == 'true'
+      uses: mxschmitt/action-tmate@v3
+      with:
+        limit-access-to-actor: true
+        detached: false
+      env:
+        TMATE_HINT: |
+          进入后执行:
+            cd /workdir/ponwrt
+            make menuconfig
+            cp .config /workdir/ponwrt/.config
+            # 可选持久化：cp .config /workdir/ponwrt/configs/rtl9617c.config && git add -A && git commit -m "add config" && git push
+            exit
+
+    - name: Load custom configuration
+      run: |
+        [ -e files ] && mv files ponwrt/files
+        [ -e plugin.txt ] && cp plugin.txt ponwrt/plugin.txt
+        chmod +x $DIY_P2_SH
+        cd ponwrt
+        $GITHUB_WORKSPACE/$DIY_P2_SH
+        PREFIX="RTL9617C_ImmortalWrt"
+        if [ "${DOCKER_KERNEL_ENABLED:-false}" = "true" ] && [ "${DOCKER_APPS_ENABLED:-false}" = "true" ]; then
+          PREFIX="${PREFIX}_docker"
+        elif [ "${DOCKER_KERNEL_ENABLED:-false}" = "true" ]; then
+          PREFIX="${PREFIX}_docker_kmod"
+        elif [ "${DOCKER_APPS_ENABLED:-false}" = "true" ]; then
+          PREFIX="${PREFIX}_docker_apps"
+        fi
+        echo "FIRMWARE_PREFIX=${PREFIX}" >> $GITHUB_ENV
+
+    - name: Download package
+      id: package
+      run: |
+        cd ponwrt
+        make defconfig
+        make download -j$(nproc)
+        find dl -size -1024c -exec ls -l {} \;
+        find dl -size -1024c -exec rm -f {} \;
+
+    - name: Compile the firmware
+      id: compile
+      run: |
+        cd ponwrt
+        echo -e "$(nproc) thread compile"
+        make -j$(nproc) || make -j1 || make -j1 V=s
+        echo "status=success" >> $GITHUB_OUTPUT
+        grep '^CONFIG_TARGET.*DEVICE.*=y' .config | sed -r 's/.*DEVICE_(.*)=y/\1/' > DEVICE_NAME
+        [ -s DEVICE_NAME ] && echo "DEVICE_NAME=_$(paste -sd '_' DEVICE_NAME)" >> $GITHUB_ENV
+        echo "FILE_DATE=_$(date +"%Y%m%d%H%M")" >> $GITHUB_ENV
+
+    - name: Organize files
+      id: organize
+      if: env.UPLOAD_FIRMWARE == 'true' && !cancelled()
+      run: |
+        RELEASE_DIR="/tmp/firmware-release"
+        mkdir -p "$RELEASE_DIR"
+        find /workdir/ponwrt/bin/targets -type f -name "*sysupgrade.itb" -exec cp {} "$RELEASE_DIR/" \;
+        echo "=== Files collected for release ==="
+        ls -lh "$RELEASE_DIR/"
+        if [ -z "$(ls -A "$RELEASE_DIR")" ]; then
+          echo "错误：没有收集到 sysupgrade.itb，请检查编译是否成功。"
+          exit 1
+        fi
+        echo "FIRMWARE=$RELEASE_DIR" >> $GITHUB_ENV
+        echo "status=success" >> $GITHUB_OUTPUT
+
+    - name: Upload firmware directory
+      uses: actions/upload-artifact@main
+      if: steps.organize.outputs.status == 'success' && !cancelled()
+      with:
+        name: ${{ env.FIRMWARE_PREFIX }}${{ env.FILE_DATE }}
+        path: ${{ env.FIRMWARE }}
+
+    - name: Generate release tag
+      id: tag
+      if: env.UPLOAD_RELEASE == 'true' && !cancelled()
+      run: |
+        echo "release_tag=$(date +"%Y.%m.%d-%H%M")" >> $GITHUB_OUTPUT
+        touch release.txt
+        echo "## 编译选项" > release.txt
+        echo "- **Carbon 主题**: $([ "${CARBON_THEME_ENABLED:-true}" = "true" ] && echo "✅ 已勾选" || echo "❌ 未勾选")" >> release.txt
+        echo "- **插件与主题**: $([ "${PLUGINS_ENABLED:-true}" = "true" ] && echo "✅ 已勾选" || echo "❌ 未勾选")" >> release.txt
+        echo "- **Docker 内核支持**: $([ "${DOCKER_KERNEL_ENABLED:-true}" = "true" ] && echo "✅ 已勾选" || echo "❌ 未勾选")" >> release.txt
+        echo "- **Docker 用户态软件**: $([ "${DOCKER_APPS_ENABLED:-false}" = "true" ] && echo "✅ 已勾选" || echo "❌ 未勾选")" >> release.txt
+        echo "status=success" >> $GITHUB_OUTPUT
+
+    - name: Upload firmware to release
+      uses: softprops/action-gh-release@v2
+      if: steps.tag.outputs.status == 'success' && !cancelled()
+      env:
+        GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      with:
+        tag_name: ${{ steps.tag.outputs.release_tag }}
+        body_path: release.txt
+        files: /tmp/firmware-release/*
+
+    - name: Cleanup Workflow Runs
+      if: always()
+      env:
+        GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      run: |
+        echo "=== 清理 Actions 运行记录 ==="
+        gh api repos/${{ github.repository }}/actions/runs --paginate | jq -r '
+          .workflow_runs
+          | map(select(.conclusion == "cancelled" or .conclusion == "failure"))
+          | sort_by(.created_at) | reverse
+          | .[2:][] | .id
+        ' | while read -r id; do
+          [ -n "$id" ] && gh run delete "$id" || true
+        done
+        CUTOFF_TS=$(date -u -d "${{ env.KEEP_DAYS }} days ago" +%s)
+        gh api repos/${{ github.repository }}/actions/runs --paginate | jq -r --argjson cutoff_ts "$CUTOFF_TS" '
+          .workflow_runs
+          | map(select(.conclusion != "cancelled" and .conclusion != "failure"))
+          | sort_by(.created_at) | reverse
+          | .[ ${{ env.KEEP_WORKFLOW_RUNS }}: ][]
+          | select( ( .created_at | fromdateiso8601 ) < $cutoff_ts )
+          | .id
+        ' | while read -r id; do
+          [ -n "$id" ] && gh run delete "$id" || true
+        done
+
+    - name: Cleanup old Releases and Drafts
+      if: env.UPLOAD_RELEASE == 'true' && !cancelled()
+      env:
+        GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      run: |
+        echo "=== 清理草稿 ==="
+        gh release list --draft --limit 100 --json tagName --jq '.[].tagName' | while read -r tag; do
+          [ -n "$tag" ] && gh release delete "$tag" --yes --cleanup-tag || true
+        done
+        echo "=== 清理旧版本 ==="
+        CUTOFF_TS=$(date -u -d "${{ env.KEEP_DAYS }} days ago" +%s)
+        gh release list --exclude-drafts --limit 100 --json tagName,createdAt --jq "
+          (sort_by(.createdAt) | reverse) as \$sorted |
+          \$sorted[ ${{ env.KEEP_RELEASES }}: ] |
+          map(select( ( .createdAt | fromdateiso8601 ) < $CUTOFF_TS )) |
+          .[].tagName
+        " | while read -r tag; do
+          [ -n "$tag" ] && gh release delete "$tag" --yes --cleanup-tag || true
+        done
