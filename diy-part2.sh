@@ -130,4 +130,22 @@ else
     echo "CARBON_THEME_ENABLED=false，跳过。"
 fi
 
+# ============================================================
+# 5. 修复 rtl9617c-pe-offload 的 MIPS-I 代码生成错误
+#    Ubuntu 22.04 自带 clang-14 不支持 -march=mips1 代码生成，
+#    改为 -march=mips32 即可兼容向下指令集。
+# ============================================================
+echo "修复 rtl9617c-pe-offload 的 MIPS-I 编译参数..."
+for mk in \
+    "/workdir/ponwrt/feeds/rtl9617c/rtl9617c-pe-offload/firmware/Makefile" \
+    "/workdir/ponwrt/feeds/rtl9617c/rtl9617c-wfo/firmware/Makefile" \
+    "/workdir/ponwrt/package/feeds/rtl9617c/rtl9617c-pe-offload/firmware/Makefile" \
+    "/workdir/ponwrt/package/feeds/rtl9617c/rtl9617c-wfo/firmware/Makefile"
+do
+    if [ -f "$mk" ]; then
+        sed -i 's/-march=mips1/-march=mips32/g' "$mk"
+        echo "已修复: $mk"
+    fi
+done
+
 echo "diy-part2.sh done."
