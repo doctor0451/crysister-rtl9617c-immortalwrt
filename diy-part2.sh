@@ -131,21 +131,10 @@ else
 fi
 
 # ============================================================
-# 5. 修复 rtl9617c-pe-offload 的 MIPS-I 代码生成错误
-#    Ubuntu 22.04 自带 clang-14 不支持 -march=mips1 代码生成，
-#    改为 -march=mips32 即可兼容向下指令集。
+# 说明：原第 5 段（将 -march=mips1 替换为 mips32）已移除。
+#       方向 A 改为在 workflow 中升级 Clang 到 LLVM 18，
+#       让 PE 固件保持原始 -march=mips1 参数编译。
+#       如果 Clang 18 仍然报 MIPS-I 未实现，需改用 GCC 交叉编译。
 # ============================================================
-echo "修复 rtl9617c-pe-offload 的 MIPS-I 编译参数..."
-for mk in \
-    "/workdir/ponwrt/feeds/rtl9617c/rtl9617c-pe-offload/firmware/Makefile" \
-    "/workdir/ponwrt/feeds/rtl9617c/rtl9617c-wfo/firmware/Makefile" \
-    "/workdir/ponwrt/package/feeds/rtl9617c/rtl9617c-pe-offload/firmware/Makefile" \
-    "/workdir/ponwrt/package/feeds/rtl9617c/rtl9617c-wfo/firmware/Makefile"
-do
-    if [ -f "$mk" ]; then
-        sed -i 's/-march=mips1/-march=mips32/g' "$mk"
-        echo "已修复: $mk"
-    fi
-done
 
 echo "diy-part2.sh done."
