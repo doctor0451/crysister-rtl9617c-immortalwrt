@@ -153,7 +153,7 @@ for pkg in \
     luci-mod-network \
     luci-theme-bootstrap \
     luci-i18n-base-zh-cn \
-    luci-i18n-argon-zh-cn \
+    default-settings-chn \
     rpcd \
     rpcd-mod-file \
     rpcd-mod-luci \
@@ -163,7 +163,6 @@ for pkg in \
 ; do
     set_config "CONFIG_PACKAGE_${pkg}" y
 done
-echo "uhttpd 与 LuCI 必要包配置完成。"
 
 # ============================================================
 # 6. 默认中文界面 + 中国时区（Asia/Shanghai / CST-8）
