@@ -36,27 +36,11 @@ set_config() {
 }
 
 # ============================================================
-# 0.1 👈 新增：编译阶段写入中国时区默认配置
-#     files/ 会在 workflow 的 Load custom configuration 阶段
-#     被 mv 到 ponwrt/files，最终打进固件
-# ============================================================
-echo "写入中国时区默认配置..."
-mkdir -p files/etc/config files/etc/uci-defaults
-cat > files/etc/config/system <<'EOF'
-config system
-	option hostname 'ImmortalWrt'
-	option timezone 'CST-8'
-	option zonename 'Asia/Shanghai'
-	option ttylogin '0'
-	option log_size '128'
-	option urandom_seed '0'
-EOF
-
-# ============================================================
 # 1. plugin.txt 解析（# 开头 = 跳过）
 #    luci插件：段 → 加 luci-app- 前缀
 #    插件：段   → 原样
 #    主题：段   → 映射常见主题名，Carbon 交给独立开关
+#    👈 修改：luci 段额外尝试选中对应 luci-i18n-*-zh-cn 中文语言包
 # ============================================================
 if [ "${PLUGINS_ENABLED:-true}" = "true" ]; then
     echo "插件与主题支持已启用，开始配置..."
@@ -85,6 +69,10 @@ if [ "${PLUGINS_ENABLED:-true}" = "true" ]; then
                 fi
                 echo "选中 LuCI 插件: $pkg_name"
                 set_config "CONFIG_PACKAGE_${pkg_name}" y
+                # 👈 新增：同步选中该插件的中文语言包（不存在时 defconfig 会自动丢弃）
+                i18n_pkg="${pkg_name/luci-app-/luci-i18n-}-zh-cn"
+                echo "尝试选中中文语言包: $i18n_pkg"
+                set_config "CONFIG_PACKAGE_${i18n_pkg}" y
             elif [ "$current_section" = "pkg" ]; then
                 echo "选中插件: $pkg_name"
                 set_config "CONFIG_PACKAGE_${pkg_name}" y
@@ -151,7 +139,7 @@ fi
 # 5. 确保 Web 管理（uhttpd + LuCI）被选中
 #    ImmortalWrt 25 使用 apk，uhttpd 为独立包，
 #    defconfig 可能裁掉 uhttpd，导致刷机后无法进 Web
-#    👈 新增中文语言包
+#    👈 修改：增加 LuCI 本体与主题的中文语言包
 # ============================================================
 echo "确保 uhttpd 与 LuCI 必要包被选中..."
 for pkg in \
@@ -164,42 +152,38 @@ for pkg in \
     luci-mod-system \
     luci-mod-network \
     luci-theme-bootstrap \
+    luci-i18n-base-zh-cn \
+    luci-i18n-argon-zh-cn \
     rpcd \
     rpcd-mod-file \
     rpcd-mod-luci \
     rpcd-mod-ucode \
     cgi-io \
     ucode-mod-html \
-    luci-i18n-base-zh-cn \
-; do
-    set_config "CONFIG_PACKAGE_${pkg}" y
-done
-# 👈 新增：各主题/应用的中文语言包（存在则选中，不存在 defconfig 会自动忽略）
-for pkg in \
-    luci-i18n-argon-zh-cn \
-    luci-i18n-carbon-zh-cn \
-    luci-i18n-ttyd-zh-cn \
-    luci-i18n-adguardhome-zh-cn \
-    luci-i18n-ddns-go-zh-cn \
-    luci-i18n-vlmcsd-zh-cn \
-    luci-i18n-dockerman-zh-cn \
 ; do
     set_config "CONFIG_PACKAGE_${pkg}" y
 done
 echo "uhttpd 与 LuCI 必要包配置完成。"
 
 # ============================================================
-# 5.1 👈 新增：首次开机把 LuCI 语言设为中文
-#     uci-defaults 脚本在首次启动 / 重置后自动执行
+# 6. 默认中文界面 + 中国时区（Asia/Shanghai / CST-8）
+#    通过 /etc/uci-defaults 在首次启动时写入系统配置
 # ============================================================
-echo "写入首次开机中文语言 uci-defaults..."
-cat > files/etc/uci-defaults/99-set-default-zh-cn <<'EOF'
+echo "写入默认中文语言与中国时区配置..."
+mkdir -p files/etc/uci-defaults
+cat > files/etc/uci-defaults/99-default-zh-cn-tz <<'EOF'
 #!/bin/sh
+# 默认时区：Asia/Shanghai（CST-8）
+uci set system.@system[0].zonename='Asia/Shanghai'
+uci set system.@system[0].timezone='CST-8'
+# 默认 LuCI 语言为中文
 uci set luci.main.lang='zh_cn'
+uci commit system
 uci commit luci
 exit 0
 EOF
-chmod +x files/etc/uci-defaults/99-set-default-zh-cn
+chmod +x files/etc/uci-defaults/99-default-zh-cn-tz
+echo "默认中文与时区配置写入完成。"
 
 # ============================================================
 # 说明：原第 5 段（-march=mips1 → mips32）已移除。
