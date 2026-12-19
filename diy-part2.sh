@@ -36,6 +36,23 @@ set_config() {
 }
 
 # ============================================================
+# 0.1 👈 新增：编译阶段写入中国时区默认配置
+#     files/ 会在 workflow 的 Load custom configuration 阶段
+#     被 mv 到 ponwrt/files，最终打进固件
+# ============================================================
+echo "写入中国时区默认配置..."
+mkdir -p files/etc/config files/etc/uci-defaults
+cat > files/etc/config/system <<'EOF'
+config system
+	option hostname 'ImmortalWrt'
+	option timezone 'CST-8'
+	option zonename 'Asia/Shanghai'
+	option ttylogin '0'
+	option log_size '128'
+	option urandom_seed '0'
+EOF
+
+# ============================================================
 # 1. plugin.txt 解析（# 开头 = 跳过）
 #    luci插件：段 → 加 luci-app- 前缀
 #    插件：段   → 原样
@@ -134,6 +151,7 @@ fi
 # 5. 确保 Web 管理（uhttpd + LuCI）被选中
 #    ImmortalWrt 25 使用 apk，uhttpd 为独立包，
 #    defconfig 可能裁掉 uhttpd，导致刷机后无法进 Web
+#    👈 新增中文语言包
 # ============================================================
 echo "确保 uhttpd 与 LuCI 必要包被选中..."
 for pkg in \
@@ -152,10 +170,36 @@ for pkg in \
     rpcd-mod-ucode \
     cgi-io \
     ucode-mod-html \
+    luci-i18n-base-zh-cn \
+; do
+    set_config "CONFIG_PACKAGE_${pkg}" y
+done
+# 👈 新增：各主题/应用的中文语言包（存在则选中，不存在 defconfig 会自动忽略）
+for pkg in \
+    luci-i18n-argon-zh-cn \
+    luci-i18n-carbon-zh-cn \
+    luci-i18n-ttyd-zh-cn \
+    luci-i18n-adguardhome-zh-cn \
+    luci-i18n-ddns-go-zh-cn \
+    luci-i18n-vlmcsd-zh-cn \
+    luci-i18n-dockerman-zh-cn \
 ; do
     set_config "CONFIG_PACKAGE_${pkg}" y
 done
 echo "uhttpd 与 LuCI 必要包配置完成。"
+
+# ============================================================
+# 5.1 👈 新增：首次开机把 LuCI 语言设为中文
+#     uci-defaults 脚本在首次启动 / 重置后自动执行
+# ============================================================
+echo "写入首次开机中文语言 uci-defaults..."
+cat > files/etc/uci-defaults/99-set-default-zh-cn <<'EOF'
+#!/bin/sh
+uci set luci.main.lang='zh_cn'
+uci commit luci
+exit 0
+EOF
+chmod +x files/etc/uci-defaults/99-set-default-zh-cn
 
 # ============================================================
 # 说明：原第 5 段（-march=mips1 → mips32）已移除。
