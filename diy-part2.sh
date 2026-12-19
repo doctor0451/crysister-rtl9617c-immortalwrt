@@ -137,4 +137,30 @@ fi
 #       如果 Clang 18 仍然报 MIPS-I 未实现，需改用 GCC 交叉编译。
 # ============================================================
 
+# ============================================================
+# 5. 确保 Web 管理（uhttpd + LuCI）被选中
+#    ImmortalWrt 25 使用 apk，uhttpd 为独立包，defconfig 可能裁掉
+# ============================================================
+echo "确保 uhttpd 与 LuCI 必要包被选中..."
+for pkg in \
+    uhttpd \
+    uhttpd-mod-ubus \
+    luci \
+    luci-base \
+    luci-mod-admin-full \
+    luci-mod-status \
+    luci-mod-system \
+    luci-mod-network \
+    luci-theme-bootstrap \
+    rpcd \
+    rpcd-mod-file \
+    rpcd-mod-luci \
+    rpcd-mod-ucode \
+    cgi-io \
+    ucode-mod-html \
+; do
+    set_config "CONFIG_PACKAGE_${pkg}" y
+done
+echo "uhttpd 与 LuCI 必要包配置完成。"
+
 echo "diy-part2.sh done."
