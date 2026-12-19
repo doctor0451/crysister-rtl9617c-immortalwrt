@@ -208,6 +208,7 @@ jobs:
           echo "错误：没有收集到 sysupgrade.itb，请检查编译是否成功。"
           exit 1
         fi
+        cp /workdir/ponwrt/.config "$RELEASE_DIR/rtl9617c.config" #更新rtl9617c.config
         echo "FIRMWARE=$RELEASE_DIR" >> $GITHUB_ENV
         echo "status=success" >> $GITHUB_OUTPUT
 
